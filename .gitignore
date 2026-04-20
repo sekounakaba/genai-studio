@@ -1,0 +1,68 @@
+# ─── Dependencies ────────────────────────────────────────────
+node_modules/
+.pnp
+.pnp.js
+
+# ─── Build ───────────────────────────────────────────────────
+.next/
+out/
+dist/
+build/
+
+# ─── Environment ─────────────────────────────────────────────
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env*.local
+
+# ─── Debug ───────────────────────────────────────────────────
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# ─── IDE ─────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.code-workspace
+
+# ─── Testing ─────────────────────────────────────────────────
+coverage/
+.nyc_output/
+*.tsbuildinfo
+next-env.d.ts
+
+# ─── Prisma ──────────────────────────────────────────────────
+prisma/migrations/
+!prisma/schema.prisma
+
+# ─── Misc ────────────────────────────────────────────────────
+*.log
+logs/
+*.pid
+*.seed
+*.tgz
+.cache/
+.parcel-cache/
+.vercel
+.turbo
+
+# ─── Docker ──────────────────────────────────────────────────
+docker-compose.override.yml
+.docker/
+
+# ─── OS ──────────────────────────────────────────────────────
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ─── DataSphere Innovation ───────────────────────────────────
+# Keep project-specific files
+!.gitkeep

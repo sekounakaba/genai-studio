@@ -1,0 +1,369 @@
+// ─────────────────────────────────────────────────────────────
+// GenAI Studio — Database Schema
+// © 2024 Sekouna KABA — DataSphere Innovation
+// https://datasphereinnovation.fr
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+  UNPAID
+}
+
+enum GenerationType {
+  TEXT
+  IMAGE
+  AUDIO
+}
+
+enum GenerationStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AiProvider {
+  OPENAI
+  ANTHROPIC
+  STABILITY
+  ELEVEN_LABS
+}
+
+enum PromptCategory {
+  MARKETING
+  CODING
+  CREATIVE_WRITING
+  BUSINESS
+  EDUCATION
+  SOCIAL_MEDIA
+  TRANSLATION
+  SUMMARIZATION
+  DATA_ANALYSIS
+  CUSTOM
+}
+
+// ─── User ────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String?
+  avatarUrl     String?
+  passwordHash  String?
+  role          Role      @default(USER)
+  emailVerified DateTime?
+
+  // Relations
+  organizationId String        @unique
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription   Subscription?
+  apiKeys        ApiKey[]
+  generations    Generation[]
+  promptTemplates PromptTemplate[]
+  favorites      Favorite[]
+  usageRecords   UsageRecord[]
+
+  // Stripe
+  stripeCustomerId     String?  @unique
+  stripeSubscriptionId String?  @unique
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([organizationId])
+  @@map("users")
+}
+
+// ─── Organization ────────────────────────────────────────────
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  logoUrl     String?
+  description String?
+
+  // Owner
+  ownerId String @unique
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  // Relations
+  members     User[]
+  apiKeys     ApiKey[]
+  generations Generation[]
+
+  // Limits
+  maxMembers       Int @default(1)
+  maxApiKeys       Int @default(3)
+  monthlyBudget    Int @default(0)  // in cents, 0 = unlimited for plan
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([slug])
+  @@map("organizations")
+}
+
+// ─── ApiKey ──────────────────────────────────────────────────
+
+model ApiKey {
+  id        String     @id @default(uuid())
+  name      String
+  keyHash   String     @unique
+  keyPrefix String     @length(8)
+  provider  AiProvider
+  isActive  Boolean    @default(true)
+
+  // Rate limits
+  rateLimitPerMinute  Int @default(60)
+  rateLimitPerDay     Int @default(1000)
+
+  // Relations
+  userId         String      @default("system")
+  user           User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Last used
+  lastUsedAt  DateTime?
+  requestCount Int      @default(0)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  expiresAt DateTime?
+
+  @@index([organizationId])
+  @@index([provider])
+  @@index([keyPrefix])
+  @@map("api_keys")
+}
+
+// ─── Generation ──────────────────────────────────────────────
+
+model Generation {
+  id     String @id @default(uuid())
+  type   GenerationType
+  status GenerationStatus @default(PENDING)
+
+  // Input
+  prompt         String
+  systemPrompt   String?
+  model          String
+  provider       AiProvider
+
+  // Parameters
+  parameters Json @default("{}")
+  // e.g. { "temperature": 0.7, "maxTokens": 2048, "size": "1024x1024", "style": "vivid" }
+
+  // Output
+  output         String?   @db.Text
+  outputUrl      String?
+  outputMetadata Json?
+  // e.g. { "width": 1024, "height": 1024, "format": "png", "duration": 30 }
+
+  // Tokens
+  promptTokens     Int @default(0)
+  completionTokens Int @default(0)
+  totalTokens      Int @default(0)
+
+  // Cost tracking
+  costUsd Decimal @default(0) @db.Decimal(10, 6)
+
+  // Relations
+  userId         String?
+  user           User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  // Template
+  templateId String?
+  template    PromptTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  // Feedback
+  isFavorited Boolean @default(false)
+
+  // Processing
+  startedAt   DateTime?
+  completedAt DateTime?
+  error       String?    @db.Text
+  durationMs  Int?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([organizationId])
+  @@index([type])
+  @@index([status])
+  @@index([provider])
+  @@index([createdAt])
+  @@map("generations")
+}
+
+// ─── PromptTemplate ──────────────────────────────────────────
+
+model PromptTemplate {
+  id          String         @id @default(uuid())
+  name        String
+  description String?        @db.Text
+  category    PromptCategory
+  prompt      String         @db.Text
+  systemPrompt String?       @db.Text
+  model       String         @default("gpt-4o")
+  provider    AiProvider     @default(OPENAI)
+
+  // Parameters
+  parameters   Json   @default("{}")
+  variables    String[]  @default([])
+  // e.g. ["topic", "tone", "audience"]
+
+  // Visibility
+  isPublic    Boolean @default(false)
+  isOfficial  Boolean @default(false)
+
+  // Usage stats
+  usageCount  Int     @default(0)
+  rating      Decimal @default(0) @db.Decimal(2, 1)
+
+  // Relations
+  authorId String
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  generations Generation[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+  @@index([category])
+  @@index([isPublic])
+  @@map("prompt_templates")
+}
+
+// ─── Subscription ────────────────────────────────────────────
+
+model Subscription {
+  id              String            @id @default(uuid())
+  userId          String            @unique
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan            SubscriptionPlan  @default(FREE)
+  status          SubscriptionStatus @default(ACTIVE)
+
+  // Stripe
+  stripeSubscriptionId String?  @unique
+  stripePriceId        String?
+  stripeCurrentPeriodEnd DateTime?
+
+  // Limits
+  monthlyGenerationLimit  Int @default(50)
+  monthlyTokenLimit      Int @default(100000)
+  maxFileSizeMb          Int @default(5)
+  concurrentGenerations  Int @default(1)
+  priorityQueue          Boolean @default(false)
+
+  // Usage tracking (reset monthly)
+  currentGenerationCount Int @default(0)
+  currentTokenUsage      Int @default(0)
+
+  // Billing
+  billingCycleStart DateTime  @default(now())
+  billingCycleEnd   DateTime?
+
+  // Cancellation
+  cancelAtPeriodEnd  Boolean   @default(false)
+  canceledAt         DateTime?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([plan])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+// ─── UsageRecord ─────────────────────────────────────────────
+
+model UsageRecord {
+  id              String           @id @default(uuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId  String?
+  generationId    String?
+  generation      Generation?      @relation(fields: [generationId], references: [id], onDelete: SetNull)
+
+  // Metrics
+  type            GenerationType
+  provider        AiProvider
+  model           String
+  tokensUsed      Int              @default(0)
+  costUsd         Decimal          @default(0) @db.Decimal(10, 6)
+
+  // Billing period
+  billingPeriod   DateTime         // e.g. first day of month
+
+  // Timestamps
+  createdAt       DateTime         @default(now())
+
+  @@unique([userId, generationId])
+  @@index([userId])
+  @@index([organizationId])
+  @@index([billingPeriod])
+  @@index([type])
+  @@map("usage_records")
+}
+
+// ─── Favorite ────────────────────────────────────────────────
+
+model Favorite {
+  id            String     @id @default(uuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generationId  String
+  generation    Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+
+  // Organization
+  label  String?
+  folder String? @default("default")
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  @@unique([userId, generationId])
+  @@index([userId])
+  @@index([folder])
+  @@map("favorites")
+}
